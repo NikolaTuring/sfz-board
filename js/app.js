@@ -1,6 +1,8 @@
 import {
   PALETTE,
   PALETTE_NAMES,
+  LEITUNG_CODE_PREFIX,
+  checkAdminPassword,
   esc,
   normCode,
   hashSpaceId,
@@ -16,29 +18,42 @@ import {
   update,
   push,
   serverTimestamp
-} from "./db.js?v=2";
-import { mountBoard } from "./board.js?v=2";
-import { mountMine } from "./mine.js?v=2";
-import { mountWhiteboard } from "./whiteboard.js?v=2";
+} from "./db.js?v=3";
+import { mountBoard } from "./board.js?v=3";
+import { mountMine } from "./mine.js?v=3";
+import { mountWhiteboard } from "./whiteboard.js?v=3";
+import { mountAdmin } from "./admin.js?v=3";
 
 const SESSION_KEY = "sfzb-session";
+const PREV_SESSION_KEY = "sfzb-prev-session";
+const ADMIN_SESSION_KEY = "sfzb-admin-sid";
+const LEITUNG_CODE = `${LEITUNG_CODE_PREFIX}SFZ2020`;
+const DEFAULT_SETTINGS = {
+  adminOnlyDelete: true,
+  adminOnlyClearWb: true,
+  adminOnlyCreate: false
+};
 
 const mainEl = document.getElementById("main");
 const topbarEl = document.getElementById("topbar");
 const tbBack = document.getElementById("tbBack");
 const tbSpace = document.getElementById("tbSpace");
+const tbAdminBadge = document.getElementById("tbAdminBadge");
 const tbPresence = document.getElementById("tbPresence");
 const tbUserBtn = document.getElementById("tbUserBtn");
 const tbMenu = document.getElementById("tbMenu");
+const actAdminLogout = document.getElementById("actAdminLogout");
 const offlineBanner = document.getElementById("offlineBanner");
 const modalRoot = document.getElementById("modalRoot");
 const toastEl = document.getElementById("toast");
 
 let session = null;
+let isAdmin = false;
 let projectsMap = {};
 let projectsLoaded = false;
 let cardsByProj = {};
 let membersMap = {};
+let spaceSettings = {};
 let unsubs = [];
 let activeView = null;
 let currentRouteKey = "";
@@ -74,6 +89,60 @@ function saveSession(s) {
   try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch {}
 }
 
+function loadPrevSession() {
+  try {
+    const raw = localStorage.getItem(PREV_SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    return s && /^[a-f0-9]{64}$/.test(s.sid) && s.name ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePrevSession(s) {
+  try {
+    if (s) localStorage.setItem(PREV_SESSION_KEY, JSON.stringify(s));
+    else localStorage.removeItem(PREV_SESSION_KEY);
+  } catch {}
+}
+
+function setAdminState(active) {
+  isAdmin = !!active;
+  try {
+    if (isAdmin && session?.sid) sessionStorage.setItem(ADMIN_SESSION_KEY, session.sid);
+    else sessionStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch {}
+}
+
+function restoreAdminForSession(s) {
+  try {
+    isAdmin = !!(s?.sid && sessionStorage.getItem(ADMIN_SESSION_KEY) === s.sid);
+  } catch {
+    isAdmin = false;
+  }
+}
+
+function getSettings() {
+  return { ...DEFAULT_SETTINGS, ...(spaceSettings || {}) };
+}
+
+function isLeitungSession(s = session) {
+  return !!(s && s.code && s.code.startsWith(LEITUNG_CODE_PREFIX));
+}
+
+function canCreateProject() {
+  return isAdmin || !getSettings().adminOnlyCreate;
+}
+
+function canDeleteProject() {
+  return isAdmin || !getSettings().adminOnlyDelete;
+}
+
+function canClearWb() {
+  return isAdmin || !getSettings().adminOnlyClearWb;
+}
+
 function clearSubscriptions() {
   unsubs.forEach((u) => { try { u(); } catch {} });
   unsubs = [];
@@ -90,6 +159,7 @@ function unmountView() {
 function parseRoute() {
   const h = (location.hash || "#/").replace(/^#/, "");
   if (h === "/meine") return { name: "mine" };
+  if (h === "/admin") return { name: "admin" };
   const wb = h.match(/^\/p\/([^/]+)\/wb$/);
   if (wb) return { name: "wb", pid: decodeURIComponent(wb[1]) };
   const brd = h.match(/^\/p\/([^/]+)$/);
@@ -104,8 +174,12 @@ function updateTopbar(route) {
   }
   topbarEl.hidden = false;
   tbBack.hidden = route.name === "dash";
-  tbSpace.textContent = session.code ? `Code: ${session.code}` : "Raum aktiv";
+  const leitung = isLeitungSession();
+  tbSpace.textContent = leitung ? "🔒 Leitungsraum" : (session.code ? `Code: ${session.code}` : "Raum aktiv");
+  tbSpace.classList.toggle("leitung", leitung);
   tbSpace.hidden = !session.code;
+  tbAdminBadge.hidden = !isAdmin;
+  actAdminLogout.hidden = !isAdmin;
 
   tbUserBtn.innerHTML = `<span class="udot" style="--uc:${esc(session.color)}"></span><span>${esc(session.name)}</span> ▾`;
   document.querySelectorAll("#tbNav a[data-nav]").forEach((a) => {
@@ -161,11 +235,31 @@ function routeView(forceRemount = false) {
     getProjects: () => projectsMap,
     getAllCards: () => cardsByProj,
     getMembers: () => membersMap,
+    getSettings,
+    isAdmin: () => isAdmin,
+    isLeitung: () => isLeitungSession(),
+    hasPrevSpace: () => !!loadPrevSession(),
+    canCreateProject,
+    canDeleteProject,
+    canClearWb,
+    switchToLeitung,
+    switchBack,
+    adminLogout,
     openProjectModal,
     showToast
   };
 
-  if (route.name === "board") {
+  if (route.name === "admin") {
+    if (!isAdmin) {
+      renderDashboard();
+      activeView = { refresh: renderDashboard, destroy() {} };
+      if (!document.getElementById("adminLoginModal")) {
+        openAdminLoginModal(() => routeView(true));
+      }
+      return;
+    }
+    activeView = mountAdmin(mainEl, ctx);
+  } else if (route.name === "board") {
     activeView = mountBoard(mainEl, ctx);
   } else if (route.name === "wb") {
     activeView = mountWhiteboard(mainEl, ctx);
@@ -325,7 +419,7 @@ function renderDashboard() {
   let html = `
     <div class="page-head">
       <h1>Projekte</h1>
-      <button class="btn primary" id="newProjBtn" type="button">+ Neues Projekt</button>
+      ${canCreateProject() ? `<button class="btn primary" id="newProjBtn" type="button">+ Neues Projekt</button>` : ""}
     </div>
     <div class="tiles">
       <a class="tile tile-mine" href="#/meine">
@@ -351,10 +445,15 @@ function renderDashboard() {
   html += `</div>`;
 
   if (!activeProjs.length) {
-    html += `<p class="muted" style="margin-top:20px">Noch keine Projekte angelegt. Klick oben rechts auf „+ Neues Projekt“.</p>`;
+    html += `<p class="muted" style="margin-top:20px">${
+      canCreateProject()
+        ? "Noch keine Projekte angelegt. Klick oben rechts auf „+ Neues Projekt“."
+        : "Noch keine Projekte angelegt. Ein Admin kann neue Projekte anlegen."
+    }</p>`;
   }
 
   if (archivedProjs.length) {
+    const allowDel = canDeleteProject();
     html += `<details class="archive"><summary>Archiv (${archivedProjs.length})</summary><ul class="archive-list">`;
     for (const p of archivedProjs) {
       html += `
@@ -364,7 +463,7 @@ function renderDashboard() {
           <span class="muted small">${p.done}/${p.total} fertig</span>
           <span class="spacer"></span>
           <button class="btn small" type="button" data-restore="${esc(p.id)}">Wiederherstellen</button>
-          <button class="btn small danger" type="button" data-delproj="${esc(p.id)}" data-name="${esc(p.name)}">Endgültig löschen</button>
+          ${allowDel ? `<button class="btn small danger" type="button" data-delproj="${esc(p.id)}" data-name="${esc(p.name)}">Endgültig löschen</button>` : ""}
         </li>
       `;
     }
@@ -372,7 +471,7 @@ function renderDashboard() {
   }
 
   mainEl.innerHTML = html;
-  document.getElementById("newProjBtn").addEventListener("click", () => openProjectModal({ mode: "create" }));
+  document.getElementById("newProjBtn")?.addEventListener("click", () => openProjectModal({ mode: "create" }));
 
   mainEl.querySelectorAll("[data-restore]").forEach((b) => {
     b.addEventListener("click", async () => {
@@ -407,6 +506,10 @@ function renderDashboard() {
 
 /* ---------- Projekt-Dialog (Neu / Bearbeiten + Spalten-Editor) ---------- */
 function openProjectModal({ mode, pid = null }) {
+  if (mode === "create" && !canCreateProject()) {
+    showToast("Nur Admins dürfen neue Projekte anlegen.");
+    return;
+  }
   const sid = session.sid;
   const proj = mode === "edit" && pid ? projectsMap[pid] : null;
   if (mode === "edit" && !proj) return;
@@ -588,6 +691,139 @@ function openProjectModal({ mode, pid = null }) {
   setTimeout(() => document.getElementById("pName")?.focus(), 40);
 }
 
+/* ---------- Admin-Anmeldung & Leitungsraum ---------- */
+function openAdminLoginModal(onSuccess) {
+  modalRoot.innerHTML = `
+    <div class="modal" id="adminLoginModal">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="admLoginTitle">
+        <h3 id="admLoginTitle">Verwaltung (Admin)</h3>
+        <p class="muted small" style="margin:0 0 10px">Bitte das Admin-Passwort eingeben.</p>
+        <form id="admLoginForm">
+          <label>Passwort
+            <input id="admPwIn" type="password" autocomplete="current-password" placeholder="Admin-Passwort" required>
+          </label>
+          <div class="error hidden" id="admPwErr"></div>
+          <div class="modal-actions">
+            <span class="spacer"></span>
+            <button class="btn" id="admPwCancel" type="button">Abbrechen</button>
+            <button class="btn primary" id="admPwSubmit" type="submit">Entsperren</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+  const modal = document.getElementById("adminLoginModal");
+  const pwIn = document.getElementById("admPwIn");
+  const errEl = document.getElementById("admPwErr");
+  const submitBtn = document.getElementById("admPwSubmit");
+
+  function close(cancelled = true) {
+    document.removeEventListener("keydown", onKey);
+    modalRoot.innerHTML = "";
+    if (cancelled && parseRoute().name === "admin") {
+      location.hash = "#/";
+    }
+  }
+  function onKey(e) {
+    if (e.key === "Escape") close(true);
+  }
+  document.addEventListener("keydown", onKey);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) close(true);
+  });
+  document.getElementById("admPwCancel").addEventListener("click", () => close(true));
+
+  document.getElementById("admLoginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errEl.classList.add("hidden");
+    submitBtn.disabled = true;
+    try {
+      const ok = await checkAdminPassword(pwIn.value);
+      if (!ok) {
+        errEl.textContent = "Falsches Passwort.";
+        errEl.classList.remove("hidden");
+        pwIn.select();
+        return;
+      }
+      setAdminState(true);
+      close(false);
+      updateTopbar(parseRoute());
+      showToast("Admin-Modus aktiv.");
+      onSuccess?.();
+    } catch {
+      errEl.textContent = "Prüfung fehlgeschlagen.";
+      errEl.classList.remove("hidden");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  setTimeout(() => pwIn?.focus(), 30);
+}
+
+function adminLogout() {
+  setAdminState(false);
+  updateTopbar(parseRoute());
+  showToast("Admin abgemeldet.");
+  if (parseRoute().name === "admin") {
+    location.hash = "#/";
+  } else {
+    routeView();
+  }
+}
+
+async function switchToLeitung() {
+  if (!session || !isAdmin) return;
+  try {
+    savePrevSession(session);
+    const sid = await hashSpaceId(LEITUNG_CODE);
+    const metaSnap = await get(spaceRef(sid, "meta"));
+    if (!metaSnap.exists()) {
+      await set(spaceRef(sid, "meta"), { name: "Leitungsraum", createdAt: serverTimestamp() });
+    }
+    const next = {
+      sid,
+      code: LEITUNG_CODE,
+      name: session.name,
+      nameKey: session.nameKey,
+      color: session.color
+    };
+    saveSession(next);
+    setAdminState(true);
+    location.hash = "#/admin";
+    await startSpace();
+    showToast("In den Leitungsraum gewechselt.");
+  } catch {
+    showToast("Wechsel in Leitungsraum fehlgeschlagen.");
+  }
+}
+
+async function switchBack() {
+  const prev = loadPrevSession();
+  if (!prev) {
+    setAdminState(false);
+    savePrevSession(null);
+    session = null;
+    try { localStorage.removeItem(SESSION_KEY); } catch {}
+    clearSubscriptions();
+    unmountView();
+    location.hash = "#/";
+    routeView(true);
+    return;
+  }
+  try {
+    const keepAdmin = isAdmin;
+    savePrevSession(null);
+    saveSession(prev);
+    setAdminState(keepAdmin);
+    location.hash = keepAdmin ? "#/admin" : "#/";
+    await startSpace();
+    showToast(`Zurück im Raum ${prev.code || "SFZ"}.`);
+  } catch {
+    showToast("Zurückwechseln fehlgeschlagen.");
+  }
+}
+
 /* ---------- Raum starten & Live-Abos ---------- */
 async function startSpace() {
   clearSubscriptions();
@@ -595,6 +831,7 @@ async function startSpace() {
   projectsLoaded = false;
   cardsByProj = {};
   membersMap = {};
+  spaceSettings = {};
 
   const sid = session.sid;
   update(spaceRef(sid, `members/${session.nameKey}`), {
@@ -615,6 +852,11 @@ async function startSpace() {
   unsubs.push(onValue(spaceRef(sid, "members"), (s) => {
     membersMap = s.val() || {};
     renderPresence();
+    if (parseRoute().name === "admin") activeView?.refresh?.();
+  }));
+  unsubs.push(onValue(spaceRef(sid, "settings"), (s) => {
+    spaceSettings = s.val() || {};
+    routeView();
   }));
 
   routeView(true);
@@ -656,9 +898,27 @@ document.getElementById("actRename").addEventListener("click", async () => {
   routeView();
 });
 
+document.getElementById("actAdmin").addEventListener("click", () => {
+  if (!session) return;
+  if (isAdmin) {
+    location.hash = "#/admin";
+  } else {
+    openAdminLoginModal(() => {
+      location.hash = "#/admin";
+      routeView(true);
+    });
+  }
+});
+
+actAdminLogout.addEventListener("click", () => {
+  adminLogout();
+});
+
 document.getElementById("actSwitch").addEventListener("click", () => {
   clearSubscriptions();
   unmountView();
+  setAdminState(false);
+  savePrevSession(null);
   session = null;
   try { localStorage.removeItem(SESSION_KEY); } catch {}
   location.hash = "#/";
@@ -677,6 +937,7 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
 }
 
 session = loadSession();
+restoreAdminForSession(session);
 if (session) {
   startSpace().catch(() => {
     showToast("Konnte Raum nicht laden.");

@@ -6,8 +6,8 @@ import {
   spaceRef,
   update,
   serverTimestamp
-} from "./db.js?v=2";
-import * as fx from "./fx.js?v=2";
+} from "./db.js?v=3";
+import * as fx from "./fx.js?v=3";
 
 export function mountMine(root, ctx) {
   const { sid, session, getProjects, getAllCards, showToast } = ctx;

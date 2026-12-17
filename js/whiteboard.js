@@ -13,7 +13,7 @@ import {
   remove,
   onDisconnect,
   serverTimestamp
-} from "./db.js?v=2";
+} from "./db.js?v=3";
 
 const WB_COLORS = [...PALETTE, "#1e2a44", "#ffffff"];
 const WIDTHS = [2, 5, 10];
@@ -176,7 +176,7 @@ const TOOLS = [
 ];
 
 export function mountWhiteboard(root, ctx) {
-  const { sid, pid, getProject, session, showToast } = ctx;
+  const { sid, pid, getProject, session, showToast, canClearWb } = ctx;
   const project = getProject();
   if (!project) {
     root.innerHTML = `<div style="padding:18px"><p class="muted">Projekt nicht gefunden. <a href="#/">Zurück</a></p></div>`;
@@ -226,7 +226,12 @@ export function mountWhiteboard(root, ctx) {
   const imgInput = document.getElementById("wbImgInput");
   const undoBtn = document.getElementById("wbUndo");
   const delSelBtn = document.getElementById("wbDelSel");
+  const clearBtn = document.getElementById("wbClear");
   const zoomLbl = document.getElementById("wbZoomLbl");
+
+  function syncPermissions() {
+    if (clearBtn) clearBtn.hidden = typeof canClearWb === "function" ? !canClearWb() : false;
+  }
 
   const elements = new Map();
   const imgCache = new Map();
@@ -1127,10 +1132,13 @@ export function mountWhiteboard(root, ctx) {
 
   renderToolbar();
   renderSubbar();
+  syncPermissions();
   updateCursorStyle();
 
   return {
-    refresh() {},
+    refresh() {
+      syncPermissions();
+    },
     destroy() {
       document.body.classList.remove("is-wb");
       closeInlineEditor(false);

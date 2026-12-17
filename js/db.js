@@ -109,6 +109,16 @@ export function sortedColumns(columnsObj) {
   return entries;
 }
 
+export const ADMIN_HASH = "a8fa57aa8fbe397e2f0d9a828546148dcb7dd524b552d9bb72f609f9a03703c1";
+export const LEITUNG_CODE_PREFIX = "LEITUNG-";
+
+export async function checkAdminPassword(pw) {
+  const bytes = new TextEncoder().encode("sfz-board-admin-v1|" + String(pw || "").trim());
+  const buf = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+  return hex === ADMIN_HASH;
+}
+
 export function spaceRef(sid, sub = "") {
   return ref(db, sub ? `spaces/${sid}/${sub}` : `spaces/${sid}`);
 }
