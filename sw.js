@@ -1,15 +1,15 @@
-const CACHE = "sfzb-v3";
+const CACHE = "sfzb-v4";
 const ASSETS = [
   "./",
   "index.html",
-  "css/app.css?v=3",
-  "js/app.js?v=3",
-  "js/db.js?v=3",
-  "js/board.js?v=3",
-  "js/mine.js?v=3",
-  "js/whiteboard.js?v=3",
-  "js/admin.js?v=3",
-  "js/fx.js?v=3",
+  "css/app.css?v=4",
+  "js/app.js?v=4",
+  "js/db.js?v=4",
+  "js/board.js?v=4",
+  "js/mine.js?v=4",
+  "js/whiteboard.js?v=4",
+  "js/admin.js?v=4",
+  "js/fx.js?v=4",
   "manifest.webmanifest",
   "icon.svg"
 ];

@@ -10,8 +10,8 @@ import {
   update,
   remove,
   serverTimestamp
-} from "./db.js?v=3";
-import * as fx from "./fx.js?v=3";
+} from "./db.js?v=4";
+import * as fx from "./fx.js?v=4";
 
 export function mountBoard(root, ctx) {
   const { sid, pid, getProject, getMembers, session, openProjectModal, showToast } = ctx;

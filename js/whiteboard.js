@@ -13,7 +13,7 @@ import {
   remove,
   onDisconnect,
   serverTimestamp
-} from "./db.js?v=3";
+} from "./db.js?v=4";
 
 const WB_COLORS = [...PALETTE, "#1e2a44", "#ffffff"];
 const WIDTHS = [2, 5, 10];

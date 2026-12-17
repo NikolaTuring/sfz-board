@@ -577,8 +577,22 @@ input:focus, select:focus, textarea:focus {
   max-width: 100%;
   justify-content: flex-end;
 }
+.admin-login-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tb-admin-btn, .tb-logout-btn {
+  white-space: nowrap;
+}
 @media (max-width: 640px) {
   .space-chip { display: none; }
+  .tb-logout-btn { padding-inline: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

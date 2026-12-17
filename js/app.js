@@ -18,15 +18,16 @@ import {
   update,
   push,
   serverTimestamp
-} from "./db.js?v=3";
-import { mountBoard } from "./board.js?v=3";
-import { mountMine } from "./mine.js?v=3";
-import { mountWhiteboard } from "./whiteboard.js?v=3";
-import { mountAdmin } from "./admin.js?v=3";
+} from "./db.js?v=4";
+import { mountBoard } from "./board.js?v=4";
+import { mountMine } from "./mine.js?v=4";
+import { mountWhiteboard } from "./whiteboard.js?v=4";
+import { mountAdmin } from "./admin.js?v=4";
 
 const SESSION_KEY = "sfzb-session";
 const PREV_SESSION_KEY = "sfzb-prev-session";
 const ADMIN_SESSION_KEY = "sfzb-admin-sid";
+const ALIVE_KEY = "sfzb-alive";
 const LEITUNG_CODE = `${LEITUNG_CODE_PREFIX}SFZ2020`;
 const DEFAULT_SETTINGS = {
   adminOnlyDelete: true,
@@ -40,6 +41,8 @@ const tbBack = document.getElementById("tbBack");
 const tbSpace = document.getElementById("tbSpace");
 const tbAdminBadge = document.getElementById("tbAdminBadge");
 const tbPresence = document.getElementById("tbPresence");
+const tbAdminBtn = document.getElementById("tbAdminBtn");
+const tbLogoutBtn = document.getElementById("tbLogoutBtn");
 const tbUserBtn = document.getElementById("tbUserBtn");
 const tbMenu = document.getElementById("tbMenu");
 const actAdminLogout = document.getElementById("actAdminLogout");
@@ -66,9 +69,32 @@ function showToast(msg) {
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2800);
 }
 
+function purgeLegacyLocalStorage() {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(PREV_SESSION_KEY);
+  } catch {}
+}
+
+function clearClientState() {
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(PREV_SESSION_KEY);
+    sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    sessionStorage.removeItem(ALIVE_KEY);
+  } catch {}
+  purgeLegacyLocalStorage();
+}
+
+function markAlive() {
+  try {
+    if (session) sessionStorage.setItem(ALIVE_KEY, String(Date.now()));
+  } catch {}
+}
+
 function loadSession() {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw);
     if (s && /^[a-f0-9]{64}$/.test(s.sid) && s.name) {
@@ -86,12 +112,13 @@ function loadSession() {
 
 function saveSession(s) {
   session = s;
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch {}
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch {}
+  markAlive();
 }
 
 function loadPrevSession() {
   try {
-    const raw = localStorage.getItem(PREV_SESSION_KEY);
+    const raw = sessionStorage.getItem(PREV_SESSION_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw);
     return s && /^[a-f0-9]{64}$/.test(s.sid) && s.name ? s : null;
@@ -102,8 +129,8 @@ function loadPrevSession() {
 
 function savePrevSession(s) {
   try {
-    if (s) localStorage.setItem(PREV_SESSION_KEY, JSON.stringify(s));
-    else localStorage.removeItem(PREV_SESSION_KEY);
+    if (s) sessionStorage.setItem(PREV_SESSION_KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(PREV_SESSION_KEY);
   } catch {}
 }
 
@@ -179,6 +206,7 @@ function updateTopbar(route) {
   tbSpace.classList.toggle("leitung", leitung);
   tbSpace.hidden = !session.code;
   tbAdminBadge.hidden = !isAdmin;
+  tbAdminBtn.textContent = isAdmin ? "Verwaltung" : "🔒 Admin";
   actAdminLogout.hidden = !isAdmin;
 
   tbUserBtn.innerHTML = `<span class="udot" style="--uc:${esc(session.color)}"></span><span>${esc(session.name)}</span> ▾`;
@@ -280,12 +308,12 @@ function renderLogin() {
         <div class="login-logo" aria-hidden="true">🚀</div>
         <h1>SFZ Board</h1>
         <p class="muted small">Scrumboard & Live-Whiteboard fürs Schülerforschungszentrum</p>
-        <form id="loginForm">
+        <form id="loginForm" autocomplete="off">
           <label>SFZ-Code
-            <input id="lCode" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="z. B. SFZ-2026" maxlength="40" required>
+            <input id="lCode" name="sfzb-code-nofill" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="z. B. SFZ-2026" maxlength="40" required>
           </label>
           <label>Dein Name
-            <input id="lName" autocomplete="name" maxlength="30" placeholder="z. B. Mia S." required>
+            <input id="lName" name="sfzb-name-nofill" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="30" placeholder="z. B. Mia S." required>
           </label>
           <div class="error hidden" id="lErr"></div>
           <div class="new-space-box hidden" id="lNewBox">
@@ -294,7 +322,14 @@ function renderLogin() {
           </div>
           <button type="submit" class="btn primary" id="lSubmit">Weiter</button>
         </form>
-        <p class="muted small" style="margin-top:14px">Kein Passwort nötig – alle mit demselben SFZ-Code arbeiten im selben Raum. Die Leitung kann einfach einen eigenen Code verwenden.</p>
+        <button type="button" class="btn ghost" id="lAdminBtn" style="width:100%;margin-top:10px">🔒 Admin-Anmeldung</button>
+        <div class="admin-login-box hidden" id="lAdminBox">
+          <span class="admin-badge" style="align-self:flex-start">Admin-Modus aktiv</span>
+          <p class="small muted" style="margin:0">Melde dich jetzt mit SFZ-Code und Namen an – oder gehe direkt in den Leitungsraum.</p>
+          <button type="button" class="btn primary" id="lLeitungBtn" style="width:100%">🔒 Direkt in den Leitungsraum</button>
+          <button type="button" class="btn small ghost" id="lAdminCancel">Admin-Modus beenden</button>
+        </div>
+        <p class="muted small" style="margin-top:14px">Kein Passwort nötig – alle mit demselben SFZ-Code arbeiten im selben Raum. Beim Schließen des Tabs wirst du automatisch abgemeldet.</p>
       </div>
     </div>
   `;
@@ -305,8 +340,20 @@ function renderLogin() {
   const newBox = document.getElementById("lNewBox");
   const createBtn = document.getElementById("lCreateSpace");
   const submitBtn = document.getElementById("lSubmit");
+  const adminBtn = document.getElementById("lAdminBtn");
+  const adminBox = document.getElementById("lAdminBox");
+  const leitungBtn = document.getElementById("lLeitungBtn");
+  const adminCancelBtn = document.getElementById("lAdminCancel");
+
+  codeIn.value = "";
+  nameIn.value = "";
 
   let pendingCreate = null;
+
+  function syncLoginAdmin() {
+    adminBtn.classList.toggle("hidden", isAdmin);
+    adminBox.classList.toggle("hidden", !isAdmin);
+  }
 
   function showErr(msg) {
     errEl.textContent = msg;
@@ -321,6 +368,7 @@ function renderLogin() {
     }
     const s = { sid, code, name, nameKey, color };
     saveSession(s);
+    setAdminState(isAdmin);
     await startSpace();
   }
 
@@ -379,6 +427,40 @@ function renderLogin() {
     pendingCreate = null;
   });
 
+  adminBtn.addEventListener("click", () => {
+    openAdminLoginModal(() => syncLoginAdmin());
+  });
+
+  adminCancelBtn.addEventListener("click", () => {
+    isAdmin = false;
+    syncLoginAdmin();
+  });
+
+  leitungBtn.addEventListener("click", async () => {
+    errEl.classList.add("hidden");
+    const name = nameIn.value.trim();
+    if (name.length < 2 || name.length > 30) {
+      showErr("Bitte deinen Namen eingeben (2 bis 30 Zeichen).");
+      nameIn.focus();
+      return;
+    }
+    leitungBtn.disabled = true;
+    try {
+      const sid = await hashSpaceId(LEITUNG_CODE);
+      const snap = await get(spaceRef(sid, "meta"));
+      if (!snap.exists()) {
+        await set(spaceRef(sid, "meta"), { name: "Leitungsraum", createdAt: serverTimestamp() });
+      }
+      location.hash = "#/admin";
+      await enterSpace(sid, LEITUNG_CODE, name, false);
+    } catch {
+      showErr("Leitungsraum konnte nicht geöffnet werden.");
+    } finally {
+      leitungBtn.disabled = false;
+    }
+  });
+
+  syncLoginAdmin();
   setTimeout(() => codeIn.focus(), 40);
 }
 
@@ -700,7 +782,7 @@ function openAdminLoginModal(onSuccess) {
         <p class="muted small" style="margin:0 0 10px">Bitte das Admin-Passwort eingeben.</p>
         <form id="admLoginForm">
           <label>Passwort
-            <input id="admPwIn" type="password" autocomplete="current-password" placeholder="Admin-Passwort" required>
+            <input id="admPwIn" type="password" name="sfzb-admin-nofill" autocomplete="off" data-lpignore="true" placeholder="Admin-Passwort" required>
           </label>
           <div class="error hidden" id="admPwErr"></div>
           <div class="modal-actions">
@@ -801,14 +883,7 @@ async function switchToLeitung() {
 async function switchBack() {
   const prev = loadPrevSession();
   if (!prev) {
-    setAdminState(false);
-    savePrevSession(null);
-    session = null;
-    try { localStorage.removeItem(SESSION_KEY); } catch {}
-    clearSubscriptions();
-    unmountView();
-    location.hash = "#/";
-    routeView(true);
+    logoutAll();
     return;
   }
   try {
@@ -898,7 +973,7 @@ document.getElementById("actRename").addEventListener("click", async () => {
   routeView();
 });
 
-document.getElementById("actAdmin").addEventListener("click", () => {
+function openAdminOrRoute() {
   if (!session) return;
   if (isAdmin) {
     location.hash = "#/admin";
@@ -908,22 +983,27 @@ document.getElementById("actAdmin").addEventListener("click", () => {
       routeView(true);
     });
   }
-});
+}
+
+function logoutAll() {
+  clearSubscriptions();
+  unmountView();
+  clearClientState();
+  isAdmin = false;
+  session = null;
+  location.hash = "#/";
+  routeView(true);
+}
+
+tbAdminBtn.addEventListener("click", openAdminOrRoute);
+tbLogoutBtn.addEventListener("click", logoutAll);
+document.getElementById("actAdmin").addEventListener("click", openAdminOrRoute);
 
 actAdminLogout.addEventListener("click", () => {
   adminLogout();
 });
 
-document.getElementById("actSwitch").addEventListener("click", () => {
-  clearSubscriptions();
-  unmountView();
-  setAdminState(false);
-  savePrevSession(null);
-  session = null;
-  try { localStorage.removeItem(SESSION_KEY); } catch {}
-  location.hash = "#/";
-  routeView(true);
-});
+document.getElementById("actSwitch").addEventListener("click", logoutAll);
 
 /* ---------- Boot ---------- */
 watchConnected((online) => {
@@ -931,13 +1011,26 @@ watchConnected((online) => {
 });
 
 window.addEventListener("hashchange", () => routeView(true));
+window.addEventListener("pagehide", markAlive);
+setInterval(markAlive, 15000);
 
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 }
 
-session = loadSession();
-restoreAdminForSession(session);
+purgeLegacyLocalStorage();
+const navType = performance.getEntriesByType?.("navigation")?.[0]?.type || "";
+let aliveTs = 0;
+try { aliveTs = Number(sessionStorage.getItem(ALIVE_KEY)) || 0; } catch {}
+const allowRestore = navType === "reload" && aliveTs > 0 && (Date.now() - aliveTs) < 120000;
+
+if (!allowRestore) {
+  clearClientState();
+} else {
+  session = loadSession();
+  restoreAdminForSession(session);
+  if (session) markAlive();
+}
 if (session) {
   startSpace().catch(() => {
     showToast("Konnte Raum nicht laden.");

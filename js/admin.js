@@ -6,7 +6,7 @@ import {
   get,
   set,
   update
-} from "./db.js?v=3";
+} from "./db.js?v=4";
 
 function fmtTime(ts) {
   if (!ts || typeof ts !== "number") return "unbekannt";
