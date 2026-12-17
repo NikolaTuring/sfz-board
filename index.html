@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d3a6b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="SFZ Board">
+  <meta name="description" content="SFZ-Board: Kanban-Scrumboard und Live-Whiteboard fürs Schülerforschungszentrum.">
+  <title>SFZ Board</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="stylesheet" href="css/app.css?v=2">
+</head>
+<body>
+  <div class="bg-rocket" aria-hidden="true">🚀</div>
+  <header class="topbar" id="topbar" hidden>
+    <div class="tb-left">
+      <button class="btn icon" id="tbBack" type="button" aria-label="Zurück" hidden>‹</button>
+      <a class="brand" href="#/">SFZ Board</a>
+      <span class="space-chip" id="tbSpace" hidden></span>
+    </div>
+    <nav class="tb-nav" id="tbNav">
+      <a href="#/" data-nav="dash">Projekte</a>
+      <a href="#/meine" data-nav="mine">Meine Aufgaben</a>
+      <div class="tb-presence" id="tbPresence"></div>
+      <div class="menu-wrap">
+        <button class="user-btn" id="tbUserBtn" type="button" aria-haspopup="true" aria-expanded="false"></button>
+        <div class="menu hidden" id="tbMenu" role="menu">
+          <button type="button" id="actRename" role="menuitem">Name ändern</button>
+          <button type="button" id="actSwitch" role="menuitem" class="danger">Raum wechseln / abmelden</button>
+        </div>
+      </div>
+    </nav>
+  </header>
+
+  <div class="offline-banner" id="offlineBanner" hidden>Offline – Änderungen werden später übertragen</div>
+
+  <main id="main" aria-live="polite">
+    <div class="fallback-note">
+      <b>Die App startet in dieser Vorschau nicht.</b><br>
+      Die Dateivorschau (z. B. iPhone „Dateien“ oder Mail-/WhatsApp-Vorschau) führt keine Programme aus. Bitte öffne den Link direkt in einem Browser (Safari, Chrome). Am iPhone: in Safari öffnen → Teilen → „Zum Home-Bildschirm“.
+    </div>
+    <noscript><p class="fallback-note">JavaScript ist deaktiviert – bitte aktivieren.</p></noscript>
+  </main>
+
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+  <script type="module" src="js/app.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "spaces": {
+      "$sid": {
+        ".read": "$sid.matches(/^[a-f0-9]{64}$/)",
+        ".write": "$sid.matches(/^[a-f0-9]{64}$/)",
+        "wb": {
+          "$pid": {
+            "el": {
+              "$eid": {
+                ".validate": "!newData.child('src').exists() || (newData.child('src').isString() && newData.child('src').val().length < 1500000)"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
